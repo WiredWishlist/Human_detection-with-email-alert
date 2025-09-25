@@ -1,0 +1,116 @@
+#install necessary libraries before running the code
+
+
+import cv2
+import mediapipe as mp
+import time
+import smtplib
+from email.mime.text import MIMEText
+import threading
+import pygame
+
+# === Email Configuration ===
+OWNER_EMAIL = "vava73066@gmail.com"
+SENDER_EMAIL = "vava73066@gmail.com"
+SENDER_PASSWORD = "qnqp zmbj vmxe mjqo"  # Use App Password for Gmail
+
+SMTP_SERVER = "smtp.gmail.com"
+SMTP_PORT = 587
+
+# === Mediapipe Setup ===
+mp_pose = mp.solutions.pose
+mp_hands = mp.solutions.hands
+mp_face = mp.solutions.face_detection
+
+pose = mp_pose.Pose()
+hands = mp_hands.Hands()
+face = mp_face.FaceDetection()
+
+# === Flags ===
+alarm_on = False
+email_sent = False
+
+# === Init pygame mixer ===
+pygame.mixer.init()
+pygame.mixer.music.load("beep.wav.mp3")
+
+
+def send_email_alert():
+    """Send an emergency email to owner."""
+    global email_sent
+    if email_sent:
+        return
+    try:
+        msg = MIMEText("🚨 Emergency Security Alert: Human detected by camera!")
+        msg["Subject"] = "Emergency Security Alert"
+        msg["From"] = SENDER_EMAIL
+        msg["To"] = OWNER_EMAIL
+
+        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
+        server.starttls()
+        server.login(SENDER_EMAIL, SENDER_PASSWORD)
+        server.sendmail(SENDER_EMAIL, OWNER_EMAIL, msg.as_string())
+        server.quit()
+
+        print("✅ Email alert sent!")
+        email_sent = True
+    except Exception as e:
+        print("❌ Failed to send email:", e)
+
+def play_alarm():
+    """Play alarm continuously until stopped."""
+    while alarm_on:
+        if not pygame.mixer.music.get_busy():  # play only if not already playing
+            pygame.mixer.music.play()
+        time.sleep(0.5)
+
+def detect_human(frame):
+    """Check if a human (pose, hand, or face) is detected."""
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    pose_results = pose.process(rgb)
+    hands_results = hands.process(rgb)
+    face_results = face.process(rgb)
+
+    if (pose_results.pose_landmarks or
+        hands_results.multi_hand_landmarks or
+        face_results.detections):
+        return True
+    return False
+
+# === Main Camera Loop ===
+cap = cv2.VideoCapture(0)
+
+print("🎥 Security camera started. Press 'q' to quit.")
+
+while True:
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    human_detected = detect_human(frame)
+
+    if human_detected:
+        cv2.putText(frame, "🚨 Human Detected!", (50, 50),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+
+        if not alarm_on:
+            alarm_on = True
+            threading.Thread(target=play_alarm, daemon=True).start()
+
+        if not email_sent:
+            threading.Thread(target=send_email_alert, daemon=True).start()
+
+    else:
+        cv2.putText(frame, "✅ No Human", (50, 50),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+        alarm_on = False
+        email_sent = False  # reset when human leaves
+        pygame.mixer.music.stop()
+
+    cv2.imshow("Security Camera", frame)
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
